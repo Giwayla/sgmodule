@@ -5697,4 +5697,251 @@ function generateRule(node, platform, flags = {}) {
   }
 
   function inheritedValueFlags(node, inheritedFlags) {
-    if (node.type [Truncated]
+    if (node.type !== 'VALUE') return {}
+    return Object.fromEntries(
+      Object.entries(inheritedFlags).filter(
+        ([flag, isSet]) => isSet && flag !== 'preMatching' && FLAG_SUPPORTED_TYPES[flag]?.includes(node.operator)
+      )
+    )
+  }
+
+  function traverseTree(node, platform, parentOperator = null, root = false, inheritedFlags = {}) {
+    const features = platformFeatures[platform]
+    if (!features) {
+      throw new Error(`未知的平台：${platform}`)
+    }
+
+    if (!node || !node.type) {
+      console.log('节点缺少 type 属性或节点为 null:', node)
+      return ''
+    }
+
+    const nodeFlags = {
+      ...(node.flags || {}),
+      ...(root ? flags : inheritedValueFlags(node, inheritedFlags)),
+    }
+
+    if (node.type === 'LOGICAL') {
+      const operator = node.operator
+      const arity = LOGICAL_OPERATORS_ARITY[operator]
+      let hasPreMatching = Boolean(node.routingPolicy && nodeFlags.preMatching)
+
+      // 检查是否有 pre-matching 标志
+      if (hasPreMatching && node.routingPolicy) {
+        // 验证 routingPolicy 是否符合 ^REJECT(-[A-Z]+)*$ 的格式
+        if (!features.rejectPolicyRegex.test(node.routingPolicy)) {
+          console.log(`pre-matching 只能与 REJECT 系列策略一起使用，当前策略为：${node.routingPolicy}`)
+          hasPreMatching = false
+        }
+      }
+
+      if (hasPreMatching) {
+        // 检查所有子规则是否属于支持 pre-matching 的类型
+        const notSupportedTypes = collectRuleOperators(node.children).filter(
+          operatorName => !FLAG_SUPPORTED_TYPES.preMatching.includes(operatorName)
+        )
+        const allChildrenSupported = notSupportedTypes.length === 0
+
+        if (!allChildrenSupported) {
+          console.log(
+            `逻辑运算符 ${operator} 中的所有子规则必须是支持 pre-matching 的类型, 但 ${notSupportedTypes.join(
+              ', '
+            )} 不支持`
+          )
+          hasPreMatching = false
+        }
+      }
+
+      let childrenOutputs = []
+      node.children.forEach(child => {
+        flattenChildren(child).forEach(subChild => {
+          const output = traverseTree(subChild, platform, operator, false, inheritedFlags)
+          if (output !== '') {
+            childrenOutputs.push(output)
+          }
+        })
+      })
+
+      let result = ''
+      let modifiers = []
+
+      if (arity === 1) {
+        if (childrenOutputs.length !== 1) {
+          throw new Error(`操作符 ${operator} 期望有 1 个子节点，但得到 ${childrenOutputs.length} 个`)
+        }
+        // 仅允许添加 pre-matching 标志
+        if (nodeFlags) {
+          const { extendedMatching, noResolve, preMatching, src } = nodeFlags
+          if (extendedMatching || noResolve || src) {
+            console.log(`操作符 ${operator} 不能添加 extended-matching、no-resolve 或 src 标志`)
+          }
+        }
+        result = `${operator},(${childrenOutputs[0]})`
+      } else if (arity === 'n') {
+        const formattedChildren = childrenOutputs.map(output => {
+          return needsParentheses({ operator: output.split(',')[0] }, operator) ? `(${output})` : output
+        })
+        result = `${operator},(${formattedChildren.join(',')})`
+      } else {
+        throw new Error(`未知的运算符元数：${arity}，操作符：${operator}`)
+      }
+
+      if (node.routingPolicy) {
+        result += `,${node.routingPolicy}`
+        if (hasPreMatching) {
+          result += `,pre-matching`
+        }
+      }
+
+      if (needsParentheses(node, parentOperator)) {
+        result = `(${result})`
+      }
+
+      // console.log(`Processed LOGICAL node: ${node.operator}, result: ${result}`)
+
+      return result
+    } else if (node.type === 'VALUE') {
+      if (['URL-REGEX', 'USER-AGENT'].includes(node.operator) && !/^['"].*['"]$/.test(node.value)) {
+        node.value = `"${node.value}"`
+      }
+      let result = `${node.operator},${node.value}`
+
+      if (nodeFlags) {
+        let flagStrings = []
+
+        for (const [flag, isSet] of Object.entries(nodeFlags)) {
+          if (isSet) {
+            const supportedTypes = FLAG_SUPPORTED_TYPES[flag]
+            if (!supportedTypes) {
+              console.log(`未知的标志类型：${flag}`)
+              continue
+            }
+            if (!supportedTypes.includes(node.operator)) {
+              console.log(`标志 ${flag} 不支持应用于规则类型 ${node.operator}`)
+            } else {
+              // 添加标志到 flagStrings
+              switch (flag) {
+                case 'extendedMatching':
+                  flagStrings.push('extended-matching')
+                  break
+                case 'noResolve':
+                  flagStrings.push('no-resolve')
+                  break
+                case 'preMatching':
+                  // flagStrings.push('pre-matching')
+                  break
+                case 'src':
+                  flagStrings.push('src')
+                  break
+                default:
+                  console.log(`未知的标志类型：${flag}`)
+              }
+            }
+          }
+        }
+
+        if (flagStrings.length > 0) {
+          result += `,${flagStrings.join(',')}`
+        }
+      }
+
+      // 根据标志类型决定是否包裹括号
+      // ⚠️ extended-matching、no-resolve 不能附加到逻辑运算符上，但可以附加到规则类型上
+      // pre-matching 可以附加到逻辑运算符上，已在 LOGICAL 节点处理
+      result = `(${result})`
+
+      // console.log(`Processed VALUE node: ${node.operator}, result: ${result}`)
+
+      return result
+    } else {
+      console.log(`未知的节点类型: ${node.type}`)
+      return ''
+    }
+  }
+
+  function needsParentheses(node, parentOperator) {
+    if (!parentOperator) {
+      return false
+    }
+
+    const currentPrecedence = LOGICAL_OPERATORS_PRECEDENCE[node.operator]
+    const parentPrecedence = LOGICAL_OPERATORS_PRECEDENCE[parentOperator]
+
+    if (currentPrecedence === undefined) {
+      return false
+    }
+
+    if (currentPrecedence <= parentPrecedence) {
+      return true
+    }
+    if (node.operator === 'NOT') {
+      return true
+    }
+    return false
+  }
+
+  function flattenChildren(children) {
+    const result = []
+    if (Array.isArray(children)) {
+      children.forEach(child => {
+        result.push(...flattenChildren(child))
+      })
+    } else if (children) {
+      result.push(children)
+    }
+    return result
+  }
+  return traverseTree(node, platform, null, true, flags)
+}
+
+function modifyRule(input, platform, flags) {
+  try {
+    const tree = parseRule(input)
+    if (tree) {
+      return generateRule(tree, platform, flags)
+    }
+  } catch (e) {
+    console.log(e)
+    shNotify(`修改规则发生错误 ${e.message} 请查看日志`)
+  }
+}
+
+// Surge 现在支持使用 ' 或 " 来包裹字段。当使用 ' 时，" 为合法字符，反之亦然
+
+// Loon JQ 表达式 单引号包裹
+// 1. 必须用单引号包裹
+// 2. 无脑用单引号把 jq 表达式取出来, 里面是啥就是啥
+
+// Loon json-replace 处理对象时是跟 json-add 一样的，处理数组时不一样(3K 会改)
+// 123 是 "123"
+// "123" 是 "\"123\""
+// a 是 "a"
+// "a" 是 "\"a\""
+function parseLoonKey(v) {
+  return v.replace(/\\x20/g, ' ')
+}
+// 123 是 123
+// "123" 是 "123"
+// a 是 "a"
+// "a" 是 "a"
+// 由于在解析配置是用空格分割各个参数，如果配置的参数中有空格，请使用\x20代替
+function parseLoonValue(_v) {
+  let v = _v.replace(/\\x20/g, ' ')
+  if (/^".*"$/.test(v)) {
+    // 双引号包裹的肯定是字符串
+    v = v.replace(/^"(.*?)"$/, '$1')
+  } else {
+    try {
+      v = JSON.parse(v)
+    } catch (e) {
+      console.log(`解析 Loon 值 ${v} 失败: ${e}`)
+    }
+  }
+  return v
+}
+function done(...args) {
+  $.log(`⏱ 总耗时：${Math.round(((Date.now() - script_start) / 1000) * 100) / 100} 秒`)
+  $.done(...args)
+}
+// prettier-ignore
+function Env(t,e){class s{constructor(t){this.env=t}send(t,e="GET"){t="string"==typeof t?{url:t}:t;let s=this.get;return"POST"===e&&(s=this.post),new Promise(((e,r)=>{s.call(this,t,((t,s,a)=>{t?r(t):e(s)}))}))}get(t){return this.send.call(this.env,t)}post(t){return this.send.call(this.env,t,"POST")}}return new class{constructor(t,e){this.name=t,this.http=new s(this),this.data=null,this.dataFile="box.dat",this.logs=[],this.isMute=!1,this.isNeedRewrite=!1,this.logSeparator="\n",this.encoding="utf-8",Object.assign(this,e)}getEnv(){return"undefined"!=typeof $environment&&$environment["surge-version"]?"Surge":"undefined"!=typeof $environment&&$environment["stash-version"]?"Stash":"undefined"!=typeof module&&module.exports?"Node.js":"undefined"!=typeof $task?"Quantumult X":"undefined"!=typeof $loon?"Loon":"undefined"!=typeof $rocket?"Shadowrocket":void 0}isNode(){return"Node.js"===this.getEnv()}isQuanX(){return"Quantumult X"===this.getEnv()}isSurge(){return"Surge"===this.getEnv()}isLoon(){return"Loon"===this.getEnv()}isShadowrocket(){return"Shadowrocket"===this.getEnv()}isStash(){return"Stash"===this.getEnv()}toObj(t,e=null){try{return JSON.parse(t)}catch{return e}}toStr(t,e=null){try{return JSON.stringify(t)}catch{return e}}getjson(t,e){let s=e;const r=this.getdata(t);if(r)try{s=JSON.parse(this.getdata(t))}catch{}return s}setjson(t,e){try{return this.setdata(JSON.stringify(t),e)}catch{return!1}}getScript(t){return new Promise((e=>{this.get({url:t},((t,s,r)=>e(r)))}))}runScript(t,e){return new Promise((s=>{let r=this.getdata("@chavy_boxjs_userCfgs.httpapi");r=r?r.replace(/\n/g,"").trim():r;let a=this.getdata("@chavy_boxjs_userCfgs.httpapi_timeout");a=a?1*a:20,a=e&&e.timeout?e.timeout:a;const[o,i]=r.split("@"),n={url:`http://${i}/v1/scripting/evaluate`,body:{script_text:t,mock_type:"cron",timeout:a},headers:{"X-Key":o,Accept:"*/*"},timeout:a};this.post(n,((t,e,r)=>s(r)))})).catch((t=>this.logErr(t)))}loaddata(){if(!this.isNode())return{};{this.fs=this.fs?this.fs:require("fs"),this.path=this.path?this.path:require("path");const t=this.path.resolve(this.dataFile),e=this.path.resolve(process.cwd(),this.dataFile),s=this.fs.existsSync(t),r=!s&&this.fs.existsSync(e);if(!s&&!r)return{};{const r=s?t:e;try{return JSON.parse(this.fs.readFileSync(r))}catch(t){return{}}}}}writedata(){if(this.isNode()){this.fs=this.fs?this.fs:require("fs"),this.path=this.path?this.path:require("path");const t=this.path.resolve(this.dataFile),e=this.path.resolve(process.cwd(),this.dataFile),s=this.fs.existsSync(t),r=!s&&this.fs.existsSync(e),a=JSON.stringify(this.data);s?this.fs.writeFileSync(t,a):r?this.fs.writeFileSync(e,a):this.fs.writeFileSync(t,a)}}lodash_get(t,e,s){const r=e.replace(/\[(\d+)\]/g,".$1").split(".");let a=t;for(const t of r)if(a=Object(a)[t],void 0===a)return s;return a}lodash_set(t,e,s){return Object(t)!==t?t:(Array.isArray(e)||(e=e.toString().match(/[^.[\]]+/g)||[]),e.slice(0,-1).reduce(((t,s,r)=>Object(t[s])===t[s]?t[s]:t[s]=Math.abs(e[r+1])>>0==+e[r+1]?[]:{}),t)[e[e.length-1]]=s,t)}getdata(t){let e=this.getval(t);if(/^@/.test(t)){const[,s,r]=/^@(.*?)\.(.*?)$/.exec(t),a=s?this.getval(s):"";if(a)try{const t=JSON.parse(a);e=t?this.lodash_get(t,r,""):e}catch(t){e=""}}return e}setdata(t,e){let s=!1;if(/^@/.test(e)){const[,r,a]=/^@(.*?)\.(.*?)$/.exec(e),o=this.getval(r),i=r?"null"===o?null:o||"{}":"{}";try{const e=JSON.parse(i);this.lodash_set(e,a,t),s=this.setval(JSON.stringify(e),r)}catch(e){const o={};this.lodash_set(o,a,t),s=this.setval(JSON.stringify(o),r)}}else s=this.setval(t,e);return s}getval(t){switch(this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":return $persistentStore.read(t);case"Quantumult X":return $prefs.valueForKey(t);case"Node.js":return this.data=this.loaddata(),this.data[t];default:return this.data&&this.data[t]||null}}setval(t,e){switch(this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":return $persistentStore.write(t,e);case"Quantumult X":return $prefs.setValueForKey(t,e);case"Node.js":return this.data=this.loaddata(),this.data[e]=t,this.writedata(),!0;default:return this.data&&this.data[e]||null}}initGotEnv(t){this.got=this.got?this.got:require("got"),this.cktough=this.cktough?this.cktough:require("tough-cookie"),this.ckjar=this.ckjar?this.ckjar:new this.cktough.CookieJar,t&&(t.headers=t.headers?t.headers:{},void 0===t.headers.Cookie&&void 0===t.cookieJar&&(t.cookieJar=this.ckjar))}get(t,e=(()=>{})){switch(t.headers&&(delete t.headers["Content-Type"],delete t.headers["Content-Length"],delete t.headers["content-type"],delete t.headers["content-length"]),t.params&&(t.url+="?"+this.queryStr(t.params)),this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":default:this.isSurge()&&this.isNeedRewrite&&(t.headers=t.headers||{},Object.assign(t.headers,{"X-Surge-Skip-Scripting":!1})),$httpClient.get(t,((t,s,r)=>{!t&&s&&(s.body=r,s.statusCode=s.status?s.status:s.statusCode,s.status=s.statusCode),e(t,s,r)}));break;case"Quantumult X":this.isNeedRewrite&&(t.opts=t.opts||{},Object.assign(t.opts,{hints:!1})),$task.fetch(t).then((t=>{const{statusCode:s,statusCode:r,headers:a,body:o,bodyBytes:i}=t;e(null,{status:s,statusCode:r,headers:a,body:o,bodyBytes:i},o,i)}),(t=>e(t&&t.error||"UndefinedError")));break;case"Node.js":let s=require("iconv-lite");this.initGotEnv(t),this.got(t).on("redirect",((t,e)=>{try{if(t.headers["set-cookie"]){const s=t.headers["set-cookie"].map(this.cktough.Cookie.parse).toString();s&&this.ckjar.setCookieSync(s,null),e.cookieJar=this.ckjar}}catch(t){this.logErr(t)}})).then((t=>{const{statusCode:r,statusCode:a,headers:o,rawBody:i}=t,n=s.decode(i,this.encoding);e(null,{status:r,statusCode:a,headers:o,rawBody:i,body:n},n)}),(t=>{const{message:r,response:a}=t;e(r,a,a&&s.decode(a.rawBody,this.encoding))}))}}post(t,e=(()=>{})){const s=t.method?t.method.toLocaleLowerCase():"post";switch(t.body&&t.headers&&!t.headers["Content-Type"]&&!t.headers["content-type"]&&(t.headers["content-type"]="application/x-www-form-urlencoded"),t.headers&&(delete t.headers["Content-Length"],delete t.headers["content-length"]),this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":default:this.isSurge()&&this.isNeedRewrite&&(t.headers=t.headers||{},Object.assign(t.headers,{"X-Surge-Skip-Scripting":!1})),$httpClient[s](t,((t,s,r)=>{!t&&s&&(s.body=r,s.statusCode=s.status?s.status:s.statusCode,s.status=s.statusCode),e(t,s,r)}));break;case"Quantumult X":;t.method=s,this.isNeedRewrite&&(t.opts=t.opts||{},Object.assign(t.opts,{hints:!1})),$task.fetch(t).then((t=>{const{statusCode:s,statusCode:r,headers:a,body:o,bodyBytes:i}=t;e(null,{status:s,statusCode:r,headers:a,body:o,bodyBytes:i},o,i)}),(t=>e(t&&t.error||"UndefinedError")));break;case"Node.js":let r=require("iconv-lite");this.initGotEnv(t);const{url:a,...o}=t;this.got[s](a,o).then((t=>{const{statusCode:s,statusCode:a,headers:o,rawBody:i}=t,n=r.decode(i,this.encoding);e(null,{status:s,statusCode:a,headers:o,rawBody:i,body:n},n)}),(t=>{const{message:s,response:a}=t;e(s,a,a&&r.decode(a.rawBody,this.encoding))}))}}time(t,e=null){const s=e?new Date(e):new Date;let r={"M+":s.getMonth()+1,"d+":s.getDate(),"H+":s.getHours(),"m+":s.getMinutes(),"s+":s.getSeconds(),"q+":Math.floor((s.getMonth()+3)/3),S:s.getMilliseconds()};/(y+)/.test(t)&&(t=t.replace(RegExp.$1,(s.getFullYear()+"").substr(4-RegExp.$1.length)));for(let e in r)new RegExp("("+e+")").test(t)&&(t=t.replace(RegExp.$1,1==RegExp.$1.length?r[e]:("00"+r[e]).substr((""+r[e]).length)));return t}queryStr(t){let e="";for(const s in t){let r=t[s];null!=r&&""!==r&&("object"==typeof r&&(r=JSON.stringify(r)),e+=`${s}=${r}&`)}return e=e.substring(0,e.length-1),e}msg(e=t,s="",r="",a){const o=t=>{switch(typeof t){case void 0:return t;case"string":switch(this.getEnv()){case"Surge":case"Stash":default:return{url:t};case"Loon":case"Shadowrocket":return t;case"Quantumult X":return{"open-url":t};case"Node.js":return}case"object":switch(this.getEnv()){case"Surge":case"Stash":case"Shadowrocket":default:{let e=t.url||t.openUrl||t["open-url"];return{url:e}}case"Loon":{let e=t.openUrl||t.url||t["open-url"],s=t.mediaUrl||t["media-url"];return{openUrl:e,mediaUrl:s}}case"Quantumult X":{let e=t["open-url"]||t.url||t.openUrl,s=t["media-url"]||t.mediaUrl,r=t["update-pasteboard"]||t.updatePasteboard;return{"open-url":e,"media-url":s,"update-pasteboard":r}}case"Node.js":return}default:return}};if(!this.isMute)switch(this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":default:$notification.post(e,s,r,o(a));break;case"Quantumult X":$notify(e,s,r,o(a));break;case"Node.js":}if(!this.isMuteLog){let t=["","==============📣系统通知📣=============="];t.push(e),s&&t.push(s),r&&t.push(r),console.log(t.join("\n")),this.logs=this.logs.concat(t)}}log(...t){t.length>0&&(this.logs=[...this.logs,...t]),console.log(t.join(this.logSeparator))}logErr(t,e){switch(this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":case"Quantumult X":default:this.log("",`❗️${this.name}, 错误!`,t);break;case"Node.js":this.log("",`❗️${this.name}, 错误!`,t.stack)}}wait(t){return new Promise((e=>setTimeout(e,t)))}done(t={}){switch(this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":case"Quantumult X":default:$done(t);break;case"Node.js":process.exit(1)}}}(t,e)}
