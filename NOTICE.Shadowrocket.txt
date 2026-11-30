@@ -1,0 +1,4 @@
+Derived from https://github.com/Maasea/sgmodule
+Response script upstream build: 2026/7/19 16:16:39
+Modified 2026-11-30: remove the 1000-byte ad scan cutoff; inspect every unknown item field; avoid stale field/layout classification caches; preserve Shorts; normalize ArrayBuffer response bodies; tolerate absent User-Agent.
+The request script is referenced from the original project and is not modified.
