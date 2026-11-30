@@ -2,9 +2,11 @@
 #!desc=YouTube App 首页及视频广告过滤；远程增强响应脚本，需启用 HTTPS 解密。
 
 [Script]
-youtube.response.sr = type=http-response,pattern=^https:\/\/youtubei(?:-att)?\.googleapis\.com\/youtubei\/v1\/(browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch|log_event|config)(\?.*)?$,requires-body=1,max-size=-1,binary-body-mode=1,engine=webview,timeout=30,script-path=https://raw.githubusercontent.com/Giwayla/sgmodule/master/youtube.response.shadowrocket.js?v=20261130-r2
-youtube.request.init.sr = type=http-request,pattern=^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback.+&ack.*,requires-body=1,max-size=-1,binary-body-mode=1,engine=webview,timeout=30,script-path=https://raw.githubusercontent.com/Giwayla/sgmodule/master/youtube.request.shadowrocket.js?v=20261130-r2
-youtube.request.log_event.sr = type=http-request,pattern=^https:\/\/youtubei(?:-att)?\.googleapis\.com\/youtubei\/v1\/log_event(\?.*)?$,requires-body=1,max-size=-1,binary-body-mode=1,engine=webview,timeout=30,script-path=https://raw.githubusercontent.com/Giwayla/sgmodule/master/youtube.request.shadowrocket.js?v=20261130-r2
+
+# YouTube 增强：画中画、后台播放、简中字幕翻译和歌词翻译（Google），保留原文。
+youtube.response.sr = type=http-response,pattern=^https:\/\/youtubei(?:-att)?\.googleapis\.com\/youtubei\/v1\/(browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch|log_event|config)(\?.*)?$,requires-body=1,max-size=-1,binary-body-mode=1,engine=webview,timeout=30,script-path=https://raw.githubusercontent.com/Giwayla/sgmodule/master/youtube.response.shadowrocket.js?v=20261130-r3
+youtube.request.init.sr = type=http-request,pattern=^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback.+&ack.*,requires-body=1,max-size=-1,binary-body-mode=1,engine=webview,timeout=30,script-path=https://raw.githubusercontent.com/Giwayla/sgmodule/master/youtube.request.shadowrocket.js?v=20261130-r3
+youtube.request.log_event.sr = type=http-request,pattern=^https:\/\/youtubei(?:-att)?\.googleapis\.com\/youtubei\/v1\/log_event(\?.*)?$,requires-body=1,max-size=-1,binary-body-mode=1,engine=webview,timeout=30,script-path=https://raw.githubusercontent.com/Giwayla/sgmodule/master/youtube.request.shadowrocket.js?v=20261130-r3
 
 [MITM]
 h2 = true

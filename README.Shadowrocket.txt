@@ -44,3 +44,10 @@ https://raw.githubusercontent.com/Giwayla/sgmodule/master/Shadowrocket.conf
 完全无 invoked：请检查配置选用、证书、HTTPS 解密和脚本下载状态。
 上游另有 player/ad_break 新接口报告；其响应结构尚未确认，本版未盲目拦截该接口。
 本次未回退到旧配置；你的原始附件仍保留在本地。
+
+20261130-r3 增强功能
+画中画、后台播放沿用上游实现；字幕翻译默认 zh-Hans，开启可翻译字幕轨。
+恢复较早上游 MPLYt 歌词页的翻译流程：向 Google Translate 发送歌词文本，原文与译文并列。
+支持当前 schema 内的定时歌词和单段静态歌词；翻译超时、失败或逐行不对齐时保留原歌词。
+单页超过 3500 字符时保留原文，避免过大请求影响页面加载。并非为所有歌曲补充缺失歌词。
+这些增强仍需对应 App/账号/接口支持；广告过滤和增强功能都尚未在实际 iPhone 验证。

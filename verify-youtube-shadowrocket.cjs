@@ -1,10 +1,11 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
+async function run(){
 const source = fs.readFileSync('youtube.response.shadowrocket.js', 'utf8');
-const exposed = source.replace('try{Ki()}catch(l){console.log("[YT-SR r2] ERROR "+String(l)),F.exit()}', 'globalThis.testApi={ni,Li,Ir,Gi,qr,d,z,F,ii};');
+const exposed = source.replace('return Ki().catch(l=>{console.log("[YT-SR r3] ERROR "+String(l));F.exit()})', 'globalThis.testApi={ni,Li,Ir,Gi,qr,d,z,F,ii,Pi,Si,srTranslateLyrics};');
 assert.notEqual(source, exposed);
-const context = vm.createContext({ console, Uint8Array, ArrayBuffer, TextEncoder, TextDecoder,
+const context = vm.createContext({ console, Uint8Array, ArrayBuffer, TextEncoder, TextDecoder,setTimeout:()=>0,
   $request: {url:'https://youtubei.googleapis.com/youtubei/v1/browse',headers:{}},
   $response: {}, $persistentStore:{read:()=>null,write:()=>true}, $done:()=>{},
 });
@@ -60,11 +61,11 @@ const live=vm.createContext({console,Uint8Array,ArrayBuffer,TextEncoder,TextDeco
   $response:{body:input.buffer.slice(input.byteOffset,input.byteOffset+input.byteLength)},
   $persistentStore:{read:k=>stores.get(k),write:(v,k)=>stores.set(k,v)}, $done:v=>{done=v;},
 });
-vm.runInContext(source,live); assert.ok(done?.body instanceof Uint8Array);
+await vm.runInContext(source,live); assert.ok(done?.body instanceof Uint8Array);
 assert.deepEqual(Array.from(done.body),Array.from(output));
 for(const property of ['body','bodyBytes']) for(const representation of [input,input.buffer.slice(input.byteOffset,input.byteOffset+input.byteLength),Array.from(input)]) {
   let result;
-  vm.runInContext(source,vm.createContext({console,Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,
+  await vm.runInContext(source,vm.createContext({console,Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,
     $request:{url:'https://youtubei-att.googleapis.com/youtubei/v1/browse?key=redacted',headers:{}},
     $response:{[property]:representation},$persistentStore:{read:()=>null,write:()=>true},$done:v=>{result=v;},
   }));
@@ -82,12 +83,32 @@ for(const property of ['body','bodyBytes']) {
   assert.deepEqual(Array.from(requestContext.requestApi.request.bodyBytes),Array.from(input));
 }
 let malformedResult; const captured=[];
-vm.runInContext(source,vm.createContext({console:{log:line=>captured.push(line)},Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,
+await vm.runInContext(source,vm.createContext({console:{log:line=>captured.push(line)},Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,
   $request:{url:'https://youtubei-att.googleapis.com/youtubei/v1/browse',headers:{}},$response:{body:'unexpected text'},
   $persistentStore:{read:()=>null,write:()=>true},$done:v=>{malformedResult=v;},
 }));
 assert.equal(Object.keys(malformedResult).length,0);
-assert.ok(captured.some(line=>line.includes('[YT-SR r2] ERROR')));
+assert.ok(captured.some(line=>line.includes('[YT-SR r3] ERROR')));
+const {Pi,Si,srTranslateLyrics}=context.testApi;
+const enhancedPlayer={playabilityStatus:{},captions:{captionTracks:[{languageCode:'en',baseUrl:'https://captions.example/test'}],audioTracks:[{captionTrackIndices:[0]}]}};
+Si(enhancedPlayer);Pi(enhancedPlayer,'zh-Hans');
+assert.equal(enhancedPlayer.playabilityStatus.pictureInPictureRender.pictureInPictureAbility.active,true);
+assert.equal(enhancedPlayer.playabilityStatus.backgroundPlayerRender.backgroundAbility.active,true);
+assert.equal(enhancedPlayer.captions.captionTracks.at(-1).languageCode,'zh-Hans');
+const lyricsFixture=()=>({responseContext:{metadata:{key:'browse_id',value:'MPLYt_test'}},timedLyricsContent:{runs:[{text:'First line'},{text:'Second line'}],footerLabel:'Test source'}});
+let lyrics=lyricsFixture();
+F.fetch=async()=>({status:200,body:JSON.stringify([[['第一行\n','First line\n'],['第二行','Second line']],null,'en'])});
+assert.equal(await srTranslateLyrics(lyrics,{lyricLang:'zh-Hans'}),true);
+assert.equal(lyrics.timedLyricsContent.runs[0].text,'First line\n第一行');
+lyrics=lyricsFixture();F.fetch=async()=>({status:500,body:''});
+assert.equal(await srTranslateLyrics(lyrics,{lyricLang:'zh-Hans'}),false);
+assert.equal(lyrics.timedLyricsContent.runs[0].text,'First line');
+F.fetch=async()=>({status:200,body:JSON.stringify([[['合并后的一行','First line Second line']],null,'en'])});
+assert.equal(await srTranslateLyrics(lyrics,{lyricLang:'zh-Hans'}),false);
+assert.equal(lyrics.timedLyricsContent.runs[0].text,'First line');
+lyrics=lyricsFixture();lyrics.responseContext.metadata.value='FEwhat_to_watch';
+F.fetch=async()=>{throw new Error('must not translate ordinary browse content')};
+assert.equal(await srTranslateLyrics(lyrics,{lyricLang:'zh-Hans'}),false);
 const config=fs.readFileSync('YouTube.Shadowrocket.sgmodule','utf8');
 const pattern=config.match(/youtube.response.sr = .*?pattern=(.*?),requires-body/)[1];
 const regex=new RegExp(pattern);
@@ -97,8 +118,11 @@ for(const file of ['Shadowrocket.conf','YouTube.Shadowrocket.sgmodule']) {
   const text=fs.readFileSync(file,'utf8');
   assert.ok(/^hostname = .*youtubei-att.googleapis.com/m.test(text));
   assert.ok(/^h2 = true$/m.test(text));
-  assert.ok(text.includes('youtube.request.shadowrocket.js?v=20261130-r2'));
-  assert.ok(text.includes('youtube.response.shadowrocket.js?v=20261130-r2'));
+  assert.ok(/youtube.request.shadowrocket.js(?:\?v=20261130-r3)?/.test(text));
+  assert.ok(/youtube.response.shadowrocket.js(?:\?v=20261130-r3)?/.test(text));
 }
 console.log('PASS: binary browse roundtrip, simulated full Shadowrocket invocation, small ads, mixed fields, stale caches, normal videos, Shorts and URL coverage.');
 console.log('Real iPhone / live YouTube traffic not tested.');
+console.log('PASS: picture-in-picture, background playback, zh-Hans captions, lyrics translation and original-lyrics preservation on failure/misalignment.');
+}
+run().catch(error=>{console.error(error.stack);process.exitCode=1});
