@@ -3,10 +3,12 @@
 
 [Script]
 
+youtube.diagnostics.sr = type=http-request,pattern=^http:\/\/example\.com\/yt-sr-diagnostics\/?(\?.*)?$,engine=webview,timeout=5,script-path=https://raw.githubusercontent.com/Giwayla/sgmodule/83f4dc7e56c1ec7a18037316574cca728e4ccfd8/youtube.diagnostics.shadowrocket.js
+
 # YouTube 增强：画中画、后台播放、简中字幕翻译和歌词翻译（Google），保留原文。
-youtube.response.sr = type=http-response,pattern=^https:\/\/youtubei(?:-att)?\.googleapis\.com\/youtubei\/v1\/(browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch|log_event|config)(\?.*)?$,requires-body=1,max-size=-1,binary-body-mode=1,engine=webview,timeout=30,script-path=https://raw.githubusercontent.com/Giwayla/sgmodule/54c0a289c862cb2777ce7a9f0c83f5eba7f9c222/youtube.response.shadowrocket.js
-youtube.request.init.sr = type=http-request,pattern=^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback.+&ack.*,requires-body=1,max-size=-1,binary-body-mode=1,engine=webview,timeout=30,script-path=https://raw.githubusercontent.com/Giwayla/sgmodule/54c0a289c862cb2777ce7a9f0c83f5eba7f9c222/youtube.request.shadowrocket.js
-youtube.request.log_event.sr = type=http-request,pattern=^https:\/\/youtubei(?:-att)?\.googleapis\.com\/youtubei\/v1\/log_event(\?.*)?$,requires-body=1,max-size=-1,binary-body-mode=1,engine=webview,timeout=30,script-path=https://raw.githubusercontent.com/Giwayla/sgmodule/54c0a289c862cb2777ce7a9f0c83f5eba7f9c222/youtube.request.shadowrocket.js
+youtube.response.sr = type=http-response,pattern=^https:\/\/youtubei(?:-att)?\.googleapis\.com\/youtubei\/v1\/(browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch|log_event|config)(\?.*)?$,requires-body=1,max-size=-1,binary-body-mode=1,engine=webview,timeout=30,script-path=https://raw.githubusercontent.com/Giwayla/sgmodule/83f4dc7e56c1ec7a18037316574cca728e4ccfd8/youtube.response.shadowrocket.js
+youtube.request.init.sr = type=http-request,pattern=^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback.+&ack.*,requires-body=1,max-size=-1,binary-body-mode=1,engine=webview,timeout=30,script-path=https://raw.githubusercontent.com/Giwayla/sgmodule/83f4dc7e56c1ec7a18037316574cca728e4ccfd8/youtube.request.shadowrocket.js
+youtube.request.log_event.sr = type=http-request,pattern=^https:\/\/youtubei(?:-att)?\.googleapis\.com\/youtubei\/v1\/log_event(\?.*)?$,requires-body=1,max-size=-1,binary-body-mode=1,engine=webview,timeout=30,script-path=https://raw.githubusercontent.com/Giwayla/sgmodule/83f4dc7e56c1ec7a18037316574cca728e4ccfd8/youtube.request.shadowrocket.js
 
 [MITM]
 h2 = true
