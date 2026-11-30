@@ -3,7 +3,7 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 async function run(){
 const source = fs.readFileSync('youtube.response.shadowrocket.js', 'utf8');
-const exposed = source.replace('return Ki().catch(l=>{console.log("[YT-SR r3] ERROR "+String(l));F.exit()})', 'globalThis.testApi={ni,Li,Ir,Gi,qr,d,z,F,ii,Pi,Si,srTranslateLyrics};');
+const exposed = source.replace('return Ki().catch(l=>{srRecord("error",{error:String(l).slice(0,200)});console.log("[YT-SR r3] ERROR "+String(l));F.exit()})', 'globalThis.testApi={ni,Li,Ir,Gi,qr,d,z,F,ii,Pi,Si,srTranslateLyrics};');
 assert.notEqual(source, exposed);
 const context = vm.createContext({ console, Uint8Array, ArrayBuffer, TextEncoder, TextDecoder,setTimeout:()=>0,
   $request: {url:'https://youtubei.googleapis.com/youtubei/v1/browse',headers:{}},
@@ -63,6 +63,12 @@ const live=vm.createContext({console,Uint8Array,ArrayBuffer,TextEncoder,TextDeco
 });
 await vm.runInContext(source,live); assert.ok(done?.body instanceof Uint8Array);
 assert.deepEqual(Array.from(done.body),Array.from(output));
+const diagHistory=JSON.parse(stores.get('YT_SR_DIAG_V1'));
+assert.equal(diagHistory.at(-1).stage,'processed');
+assert.equal(diagHistory.at(-1).endpoint,'browse');
+assert.equal(diagHistory.at(-1).seenItems,2);
+assert.equal(diagHistory.at(-1).removedItems,1);
+assert.ok(!JSON.stringify(diagHistory).includes('redacted'));
 for(const property of ['body','bodyBytes']) for(const representation of [input,input.buffer.slice(input.byteOffset,input.byteOffset+input.byteLength),Array.from(input)]) {
   let result;
   await vm.runInContext(source,vm.createContext({console,Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,
@@ -124,5 +130,19 @@ for(const file of ['Shadowrocket.conf','YouTube.Shadowrocket.sgmodule']) {
 console.log('PASS: binary browse roundtrip, simulated full Shadowrocket invocation, small ads, mixed fields, stale caches, normal videos, Shorts and URL coverage.');
 console.log('Real iPhone / live YouTube traffic not tested.');
 console.log('PASS: picture-in-picture, background playback, zh-Hans captions, lyrics translation and original-lyrics preservation on failure/misalignment.');
+const diagnosticSource=fs.readFileSync('youtube.diagnostics.shadowrocket.js','utf8');
+for(const stored of [null,'invalid-json',JSON.stringify([{stage:'processed',endpoint:'browse',error:'<script>bad()</script>',Cookie:'secret-cookie'}])]) {
+  let page;
+  vm.runInNewContext(diagnosticSource,{$request:{url:'http://example.com/yt-sr-diagnostics'},$persistentStore:{read:()=>stored},$done:value=>{page=value;}});
+  assert.equal(page.response.status,200);
+  assert.ok(page.response.body.includes('YouTube 本机诊断 r4'));
+  assert.ok(!page.response.body.includes('secret-cookie'));
+  assert.ok(!page.response.body.includes('<script>bad()'));
+  assert.equal(page.response.headers['Cache-Control'],'no-store');
+}
+let unrelatedPage;
+vm.runInNewContext(diagnosticSource,{$request:{url:'http://example.com/other'},$done:value=>{unrelatedPage=value;}});
+assert.equal(Object.keys(unrelatedPage).length,0);
+console.log('PASS: on-device diagnostics with empty/broken storage, field allowlist, HTML escaping and exact URL scope.');
 }
 run().catch(error=>{console.error(error.stack);process.exitCode=1});

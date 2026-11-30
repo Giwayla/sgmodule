@@ -51,3 +51,12 @@ https://raw.githubusercontent.com/Giwayla/sgmodule/master/Shadowrocket.conf
 支持当前 schema 内的定时歌词和单段静态歌词；翻译超时、失败或逐行不对齐时保留原歌词。
 单页超过 3500 字符时保留原文，避免过大请求影响页面加载。并非为所有歌曲补充缺失歌词。
 这些增强仍需对应 App/账号/接口支持；广告过滤和增强功能都尚未在实际 iPhone 验证。
+
+r4 本机诊断页
+更新完整配置并使用配置后，在 Safari 打开 http://example.com/yt-sr-diagnostics
+页面由小火箭请求脚本直接返回，不需要 HTTPS 解密；不会请求或上传任何诊断数据到网站。
+仅保留本机最近 24 条触发/处理/异常记录，包含时间、接口名、字节数及卡片数量。
+不保存请求头、Cookie、令牌、请求参数、视频 ID 或响应内容。刷新 YouTube 首页后重新加载此页。
+invoked：已触发；processed：已处理；no-body：未取得响应体；error：处理出错。
+seenItems/removedItems 显示本次已识别卡片和删除卡片数量，不代表所有广告结构都已识别。
+若无记录，不等于一定未触发，也可能是持久存储不可用；若出现 error 请提供诊断页截图。
