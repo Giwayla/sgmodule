@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const source = fs.readFileSync('youtube.response.shadowrocket.js', 'utf8');
-const exposed = source.replace('try{Ki()}catch(l){console.log(String(l)),F.exit()}', 'globalThis.testApi={ni,Li,Ir,Gi,qr,d,z,F};');
+const exposed = source.replace('try{Ki()}catch(l){console.log("[YT-SR r2] ERROR "+String(l)),F.exit()}', 'globalThis.testApi={ni,Li,Ir,Gi,qr,d,z,F,ii};');
 assert.notEqual(source, exposed);
 const context = vm.createContext({ console, Uint8Array, ArrayBuffer, TextEncoder, TextDecoder,
   $request: {url:'https://youtubei.googleapis.com/youtubei/v1/browse',headers:{}},
@@ -27,6 +27,8 @@ const cache=Gi(); cache.whiteNo.push(100); cache.blackNo.push(101);
 assert.equal(Li(item('pagead'),cache),true,'stale whitelist must not hide ad');
 assert.equal(Li(item('normal','normal'),cache),false,'stale blacklist must not remove video');
 assert.equal(Li(item('normal','pagead'),cache),true,'inspect later unknown fields');
+assert.equal(Li({child:{nested:item('pagead')}},cache),true,'inspect unknown fields inside decoded children');
+assert.equal(Li({child:{nested:item('ordinary content')}},cache),false);
 const normal=item('ordinary video'); const ad=item('https://googleads.g.doubleclick.net/pagead/ads');
 const feed={richItemContents:[normal,ad]};
 assert.equal(Ir(feed,cache),true); assert.equal(feed.richItemContents.length,1); assert.equal(feed.richItemContents[0],normal);
@@ -60,10 +62,43 @@ const live=vm.createContext({console,Uint8Array,ArrayBuffer,TextEncoder,TextDeco
 });
 vm.runInContext(source,live); assert.ok(done?.body instanceof Uint8Array);
 assert.deepEqual(Array.from(done.body),Array.from(output));
+for(const property of ['body','bodyBytes']) for(const representation of [input,input.buffer.slice(input.byteOffset,input.byteOffset+input.byteLength),Array.from(input)]) {
+  let result;
+  vm.runInContext(source,vm.createContext({console,Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,
+    $request:{url:'https://youtubei-att.googleapis.com/youtubei/v1/browse?key=redacted',headers:{}},
+    $response:{[property]:representation},$persistentStore:{read:()=>null,write:()=>true},$done:v=>{result=v;},
+  }));
+  assert.deepEqual(Array.from(result.body),Array.from(output));
+}
+const requestSource=fs.readFileSync('youtube.request.shadowrocket.js','utf8');
+const requestExposed=requestSource.replace('try{Et()}catch(e){console.log("[YT-SR r2] REQUEST ERROR "+String(e));R.exit()}', 'globalThis.requestApi=R;');
+assert.notEqual(requestSource,requestExposed);
+for(const property of ['body','bodyBytes']) {
+  const requestContext=vm.createContext({console,Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,
+    $request:{url:'https://youtubei-att.googleapis.com/youtubei/v1/log_event',headers:{},[property]:input.buffer.slice(input.byteOffset,input.byteOffset+input.byteLength)},
+    $response:{},$persistentStore:{read:()=>null,write:()=>true},$done:()=>{},
+  });
+  vm.runInContext(requestExposed,requestContext);
+  assert.deepEqual(Array.from(requestContext.requestApi.request.bodyBytes),Array.from(input));
+}
+let malformedResult; const captured=[];
+vm.runInContext(source,vm.createContext({console:{log:line=>captured.push(line)},Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,
+  $request:{url:'https://youtubei-att.googleapis.com/youtubei/v1/browse',headers:{}},$response:{body:'unexpected text'},
+  $persistentStore:{read:()=>null,write:()=>true},$done:v=>{malformedResult=v;},
+}));
+assert.equal(Object.keys(malformedResult).length,0);
+assert.ok(captured.some(line=>line.includes('[YT-SR r2] ERROR')));
 const config=fs.readFileSync('YouTube.Shadowrocket.sgmodule','utf8');
 const pattern=config.match(/youtube.response.sr = .*?pattern=(.*?),requires-body/)[1];
 const regex=new RegExp(pattern);
-for(const endpoint of ['browse','browse?key=example','next','player','search','get_watch','config','log_event','reel/reel_watch_sequence']) assert.ok(regex.test('https://youtubei.googleapis.com/youtubei/v1/'+endpoint));
+for(const host of ['youtubei.googleapis.com','youtubei-att.googleapis.com']) for(const endpoint of ['browse','browse?key=example','next','player','search','get_watch','config','log_event','reel/reel_watch_sequence']) assert.ok(regex.test('https://'+host+'/youtubei/v1/'+endpoint));
 assert.equal(regex.test('https://other.example/youtubei/v1/browse'),false);
+for(const file of ['Shadowrocket.conf','YouTube.Shadowrocket.sgmodule']) {
+  const text=fs.readFileSync(file,'utf8');
+  assert.ok(/^hostname = .*youtubei-att.googleapis.com/m.test(text));
+  assert.ok(/^h2 = true$/m.test(text));
+  assert.ok(text.includes('youtube.request.shadowrocket.js?v=20261130-r2'));
+  assert.ok(text.includes('youtube.response.shadowrocket.js?v=20261130-r2'));
+}
 console.log('PASS: binary browse roundtrip, simulated full Shadowrocket invocation, small ads, mixed fields, stale caches, normal videos, Shorts and URL coverage.');
 console.log('Real iPhone / live YouTube traffic not tested.');

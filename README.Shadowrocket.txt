@@ -33,3 +33,14 @@ https://raw.githubusercontent.com/Giwayla/sgmodule/master/Shadowrocket.conf
 首次使用此配置需确认 HTTPS 解密证书已安装并信任。
 完整配置已包含 YouTube 脚本，不要再同时启用 YouTube.Shadowrocket.sgmodule。
 更新完整配置，并刷新脚本缓存，即可获取仓库中的后续更改。
+
+20261130-r2 修复版
+补齐 youtubei-att.googleapis.com 的匹配、解密和 UDP 规则，启用 HTTP/2 解密。
+请求和响应脚本兼容 body/bodyBytes、ArrayBuffer、TypedArray 和字节数组。
+逐个首页卡片检查其已解析子消息中的广告标记，保留无标记卡片及未知数据。
+日志前缀 [YT-SR r2]：invoked 表示已触发；changed=1 表示已改写；ERROR 表示执行异常。
+日志不打印请求参数、请求头、响应内容、Cookie 或令牌，也不会上传诊断信息。
+有 invoked 而首页 changed=0：需要该广告卡片的去敏响应样本来进一步适配。
+完全无 invoked：请检查配置选用、证书、HTTPS 解密和脚本下载状态。
+上游另有 player/ad_break 新接口报告；其响应结构尚未确认，本版未盲目拦截该接口。
+本次未回退到旧配置；你的原始附件仍保留在本地。
