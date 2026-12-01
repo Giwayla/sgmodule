@@ -102,6 +102,61 @@ function ytWhiteCardMarkerStats(item, cache, stats) {
   } catch (_) { stats.errors++; }
 }
 
+// Read-only whole-response markers; outputs only fixed labels, counts and field numbers.
+function ytBrowseMarkerStats(body) {
+  try {
+    const bytes=body instanceof Uint8Array?body:body instanceof ArrayBuffer?new Uint8Array(body):null;
+    if(!bytes)return 'unavailable';
+    const patterns=['pagead','sponsored','adplacement','adrenderer','feed_ad','promoted','赞助商广告'];
+    const specs=patterns.map((word,index)=>({name:index===6?'sponsorCN':word,word:new TextEncoder().encode(word),count:0,hits:[]}));
+    const fold=value=>value>=65&&value<=90?value+32:value;
+    for(let at=0;at<bytes.length;at++)for(const spec of specs) {
+      if(fold(bytes[at])!==spec.word[0] || at+spec.word.length>bytes.length)continue;
+      let match=true;
+      for(let index=1;index<spec.word.length;index++)if(fold(bytes[at+index])!==spec.word[index]){match=false;break;}
+      if(match){spec.count++;if(spec.hits.length<2)spec.hits.push(at);}
+    }
+    function number(cursor,end) {
+      let value=0,factor=1;
+      for(let count=0;count<8&&cursor.at<end;count++) {
+        const byte=bytes[cursor.at++];value+=(byte&127)*factor;
+        if(!Number.isSafeInteger(value))throw new Error('range');
+        if(!(byte&128))return value;
+        factor*=128;
+      }
+      throw new Error('varint');
+    }
+    function children(start,end) {
+      const cursor={at:start},list=[];
+      while(cursor.at<end) {
+        if(list.length>=4096)throw new Error('limit');
+        const tag=number(cursor,end),no=Math.floor(tag/8),wire=tag%8;
+        if(no<1||no>536870911)throw new Error('tag');
+        let from=cursor.at;
+        if(wire===0)number(cursor,end);
+        else if(wire===1)cursor.at+=8;
+        else if(wire===5)cursor.at+=4;
+        else if(wire===2){const size=number(cursor,end);from=cursor.at;cursor.at+=size;}
+        else throw new Error('wire');
+        if(cursor.at>end)throw new Error('length');
+        list.push({no,wire,from,to:cursor.at});
+      }
+      return list;
+    }
+    function path(at,size) {
+      let start=0,end=bytes.length;const parts=[];
+      for(let depth=0;depth<12;depth++) {
+        let list;try{list=children(start,end);}catch(_){break;}
+        const field=list.find(entry=>entry.wire===2&&entry.from<=at&&entry.to>=at+size);
+        if(!field)break;
+        parts.push(field.no);start=field.from;end=field.to;
+      }
+      return parts.length?parts.join('.'):'unresolved';
+    }
+    return specs.map(spec=>spec.name+':'+spec.count+(spec.count?'@'+Array.from(new Set(spec.hits.map(at=>path(at,spec.word.length)))).join('/'):'')).join(',');
+  } catch (_) { return 'error'; }
+}
+
 function ytRuntimeInspect(message) {
   try {
     const stored = $persistentStore.read('YouTubeAdvertiseInfo');
@@ -141,7 +196,8 @@ function ytRuntimeInspect(message) {
       + (pending.length ? '; limited=1' : '') + '; opaque=' + ytUnknownBrowseShape(message)
       + '; whiteCards=' + whiteStats.no + '/' + whiteStats.eml
       + ', whitePagead=' + whiteStats.pagead + ', whiteScanHit=' + whiteStats.scanHit
-      + ', whiteMissing=' + whiteStats.missing + ', whiteErrors=' + whiteStats.errors;
+      + ', whiteMissing=' + whiteStats.missing + ', whiteErrors=' + whiteStats.errors
+      + '; browseMarks=' + (F.request.url.split('?')[0].split('/').pop()==='browse'?ytBrowseMarkerStats($response.body):'not-browse');
   } catch (_) { ytRuntimeMeta = 'inspect=unavailable'; }
 }
 
@@ -151,13 +207,13 @@ function ytRuntimeNotice(status, errorName) {
     const endpoint = F.request.url.split('?')[0].split('/').pop();
     if (!['browse','next','player','get_watch'].includes(endpoint)) return;
     if (endpoint === 'browse' && status === 'started') {
-      const sequenceKey = 'YT_RUNTIME_DIAG_23_browse_sequence';
+      const sequenceKey = 'YT_RUNTIME_DIAG_24_browse_sequence';
       const previous = String($persistentStore.read(sequenceKey) || '').split(':');
       ytRuntimeSequence = (previous[0] === ytRuntimeWindow ? Number(previous[1]) || 0 : 0) + 1;
       $persistentStore.write(ytRuntimeWindow + ':' + ytRuntimeSequence, sequenceKey);
     }
     if (endpoint === 'browse' && ytRuntimeSequence > 12 && status !== 'error') return;
-    const noticeKey = 'YT_RUNTIME_DIAG_23_' + endpoint + '_' + status
+    const noticeKey = 'YT_RUNTIME_DIAG_24_' + endpoint + '_' + status
       + (endpoint === 'browse' && status !== 'started' ? '_' + ytRuntimeSequence : '');
     if ($persistentStore.read(noticeKey) === ytRuntimeWindow) return;
     const body = $response.body;
@@ -168,11 +224,11 @@ function ytRuntimeNotice(status, errorName) {
       if (!raw) return 'empty';
       try { JSON.parse(raw); return 'valid-json'; } catch (_) { return 'invalid-json'; }
     };
-    const details = 'v2.3 ' + endpoint + (endpoint === 'browse' ? '#' + ytRuntimeSequence : '') + ': ' + status + '; body=' + bodyType + ', bytes=' + bodySize
+    const details = 'v2.4 ' + endpoint + (endpoint === 'browse' ? '#' + ytRuntimeSequence : '') + ': ' + status + '; body=' + bodyType + ', bytes=' + bodySize
       + '; adCache=' + cacheStatus('YouTubeAdvertiseInfo')
       + '; configCache=' + cacheStatus('YouTubeConfig')
       + (errorName ? '; error=' + errorName : '') + '; ' + ytRuntimeMeta;
-    $notification.post('YouTube runtime diagnostic 2.3', endpoint + ': ' + status, details);
+    $notification.post('YouTube runtime diagnostic 2.4', endpoint + ': ' + status, details);
     $persistentStore.write(ytRuntimeWindow, noticeKey);
   } catch (_) {}
 }
