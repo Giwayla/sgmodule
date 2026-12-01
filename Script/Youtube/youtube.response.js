@@ -4,6 +4,7 @@
 
 let ytRuntimeMeta = 'parsed=pending';
 let ytRuntimeSequence = 0;
+const ytRuntimeWindow = String(Math.floor(Date.now() / 120000));
 function ytRuntimeInspect(message) {
   try {
     const stored = $persistentStore.read('YouTubeAdvertiseInfo');
@@ -48,14 +49,15 @@ function ytRuntimeNotice(status, errorName) {
     const endpoint = F.request.url.split('?')[0].split('/').pop();
     if (!['browse','next','player','get_watch'].includes(endpoint)) return;
     if (endpoint === 'browse' && status === 'started') {
-      const sequenceKey = 'YT_RUNTIME_DIAG_2_browse_sequence';
-      ytRuntimeSequence = (Number($persistentStore.read(sequenceKey)) || 0) + 1;
-      $persistentStore.write(String(ytRuntimeSequence), sequenceKey);
+      const sequenceKey = 'YT_RUNTIME_DIAG_21_browse_sequence';
+      const previous = String($persistentStore.read(sequenceKey) || '').split(':');
+      ytRuntimeSequence = (previous[0] === ytRuntimeWindow ? Number(previous[1]) || 0 : 0) + 1;
+      $persistentStore.write(ytRuntimeWindow + ':' + ytRuntimeSequence, sequenceKey);
     }
     if (endpoint === 'browse' && ytRuntimeSequence > 12 && status !== 'error') return;
-    const noticeKey = 'YT_RUNTIME_DIAG_2_' + endpoint + '_' + status
+    const noticeKey = 'YT_RUNTIME_DIAG_21_' + endpoint + '_' + status
       + (endpoint === 'browse' && status !== 'started' ? '_' + ytRuntimeSequence : '');
-    if ($persistentStore.read(noticeKey)) return;
+    if ($persistentStore.read(noticeKey) === ytRuntimeWindow) return;
     const body = $response.body;
     const bodyType = body == null ? 'missing' : Object.prototype.toString.call(body).slice(8,-1);
     const bodySize = body == null ? 0 : (body.byteLength == null ? (body.length || 0) : body.byteLength);
@@ -64,12 +66,12 @@ function ytRuntimeNotice(status, errorName) {
       if (!raw) return 'empty';
       try { JSON.parse(raw); return 'valid-json'; } catch (_) { return 'invalid-json'; }
     };
-    const details = 'v2 ' + endpoint + (endpoint === 'browse' ? '#' + ytRuntimeSequence : '') + ': ' + status + '; body=' + bodyType + ', bytes=' + bodySize
+    const details = 'v2.1 ' + endpoint + (endpoint === 'browse' ? '#' + ytRuntimeSequence : '') + ': ' + status + '; body=' + bodyType + ', bytes=' + bodySize
       + '; adCache=' + cacheStatus('YouTubeAdvertiseInfo')
       + '; configCache=' + cacheStatus('YouTubeConfig')
       + (errorName ? '; error=' + errorName : '') + '; ' + ytRuntimeMeta;
-    $notification.post('YouTube runtime diagnostic 2', endpoint + ': ' + status, details);
-    $persistentStore.write('1', noticeKey);
+    $notification.post('YouTube runtime diagnostic 2.1', endpoint + ': ' + status, details);
+    $persistentStore.write(ytRuntimeWindow, noticeKey);
   } catch (_) {}
 }
 const ytOriginalDone = F.done;
