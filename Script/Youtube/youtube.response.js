@@ -68,6 +68,40 @@ function ytUnknownBrowseShape(message) {
 let ytRuntimeMeta = 'parsed=pending';
 let ytRuntimeSequence = 0;
 const ytRuntimeWindow = String(Math.floor(Date.now() / 120000));
+// Read-only counters for cards taking an existing whitelist branch.
+function ytWhiteCardMarkerStats(item, cache, stats) {
+  function marker(bytes) {
+    if (!bytes || typeof bytes.length !== 'number') return false;
+    const word=[112,97,103,101,97,100];
+    scan: for(let at=0;at<=bytes.length-word.length;at++) {
+      for(let index=0;index<word.length;index++)if(bytes[at+index]!==word[index])continue scan;
+      return true;
+    }
+    return false;
+  }
+  function record(kind, blobs) {
+    stats[kind]++;
+    if(!blobs.length) { stats.missing++; return; }
+    if(blobs.some(marker))stats.pagead++;
+    if(blobs.some(bytes=>ni(bytes)))stats.scanHit++;
+  }
+  try {
+    const first=d.list(item)[0];
+    if(first) {
+      if(Array.isArray(cache.whiteNo) && cache.whiteNo.includes(first.no))record('no',[first.data]);
+      return;
+    }
+    ce(item,'renderInfo',node=>{
+      const layout=node.renderInfo?.layoutRender?.eml?.split('|')?.[0]??'';
+      if(Array.isArray(cache.whiteEml) && cache.whiteEml.includes(layout)) {
+        const content=node.videoInfo?.videoContext?.videoContent;
+        record('eml',content?d.list(content).map(field=>field.data):[]);
+      }
+      return true;
+    });
+  } catch (_) { stats.errors++; }
+}
+
 function ytRuntimeInspect(message) {
   try {
     const stored = $persistentStore.read('YouTubeAdvertiseInfo');
@@ -76,6 +110,7 @@ function ytRuntimeInspect(message) {
     const whiteEml = Array.isArray(cache.whiteEml) ? cache.whiteEml : [];
     const layouts = new Set(), fields = new Set();
     let lists = 0, items = 0, whiteHits = 0, visited = 0;
+    const whiteStats = {no:0,eml:0,pagead:0,scanHit:0,missing:0,errors:0};
     const pending = [message];
     while (pending.length && visited++ < 5000) {
       const node = pending.pop();
@@ -83,6 +118,7 @@ function ytRuntimeInspect(message) {
       if (Array.isArray(node.richItemContents)) {
         lists++; items += node.richItemContents.length;
         for (const item of node.richItemContents) {
+          ytWhiteCardMarkerStats(item, cache, whiteStats);
           const first = d.list(item)[0];
           if (first) { fields.add(first.no); if (whiteNo.includes(first.no)) whiteHits++; }
         }
@@ -102,7 +138,10 @@ function ytRuntimeInspect(message) {
       + '; itemFields=' + Array.from(fields).slice(0,12).join(',')
       + '; layouts=' + Array.from(layouts).slice(0,8).join(',')
       + '; whiteNoCount=' + whiteNo.length + ', whiteEmlCount=' + whiteEml.length
-      + (pending.length ? '; limited=1' : '') + '; opaque=' + ytUnknownBrowseShape(message);
+      + (pending.length ? '; limited=1' : '') + '; opaque=' + ytUnknownBrowseShape(message)
+      + '; whiteCards=' + whiteStats.no + '/' + whiteStats.eml
+      + ', whitePagead=' + whiteStats.pagead + ', whiteScanHit=' + whiteStats.scanHit
+      + ', whiteMissing=' + whiteStats.missing + ', whiteErrors=' + whiteStats.errors;
   } catch (_) { ytRuntimeMeta = 'inspect=unavailable'; }
 }
 
@@ -112,13 +151,13 @@ function ytRuntimeNotice(status, errorName) {
     const endpoint = F.request.url.split('?')[0].split('/').pop();
     if (!['browse','next','player','get_watch'].includes(endpoint)) return;
     if (endpoint === 'browse' && status === 'started') {
-      const sequenceKey = 'YT_RUNTIME_DIAG_22_browse_sequence';
+      const sequenceKey = 'YT_RUNTIME_DIAG_23_browse_sequence';
       const previous = String($persistentStore.read(sequenceKey) || '').split(':');
       ytRuntimeSequence = (previous[0] === ytRuntimeWindow ? Number(previous[1]) || 0 : 0) + 1;
       $persistentStore.write(ytRuntimeWindow + ':' + ytRuntimeSequence, sequenceKey);
     }
     if (endpoint === 'browse' && ytRuntimeSequence > 12 && status !== 'error') return;
-    const noticeKey = 'YT_RUNTIME_DIAG_22_' + endpoint + '_' + status
+    const noticeKey = 'YT_RUNTIME_DIAG_23_' + endpoint + '_' + status
       + (endpoint === 'browse' && status !== 'started' ? '_' + ytRuntimeSequence : '');
     if ($persistentStore.read(noticeKey) === ytRuntimeWindow) return;
     const body = $response.body;
@@ -129,11 +168,11 @@ function ytRuntimeNotice(status, errorName) {
       if (!raw) return 'empty';
       try { JSON.parse(raw); return 'valid-json'; } catch (_) { return 'invalid-json'; }
     };
-    const details = 'v2.2 ' + endpoint + (endpoint === 'browse' ? '#' + ytRuntimeSequence : '') + ': ' + status + '; body=' + bodyType + ', bytes=' + bodySize
+    const details = 'v2.3 ' + endpoint + (endpoint === 'browse' ? '#' + ytRuntimeSequence : '') + ': ' + status + '; body=' + bodyType + ', bytes=' + bodySize
       + '; adCache=' + cacheStatus('YouTubeAdvertiseInfo')
       + '; configCache=' + cacheStatus('YouTubeConfig')
       + (errorName ? '; error=' + errorName : '') + '; ' + ytRuntimeMeta;
-    $notification.post('YouTube runtime diagnostic 2.2', endpoint + ': ' + status, details);
+    $notification.post('YouTube runtime diagnostic 2.3', endpoint + ': ' + status, details);
     $persistentStore.write(ytRuntimeWindow, noticeKey);
   } catch (_) {}
 }
