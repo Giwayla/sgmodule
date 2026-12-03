@@ -178,7 +178,21 @@ function ytGuardBrowsePagination(input, cache) {
       }
       return follow(bytes,0);
     }
+    // Match only the ad-slot entry layout already present in the original blacklist.
+    function isInlineFeedSlot(bytes){
+      const marker='inline_injection_entrypoint_layout.eml';
+      let found=false;
+      scan:for(let i=0;i<=bytes.length-marker.length;i++){
+        for(let j=0;j<marker.length;j++)if(bytes[i+j]!==marker.charCodeAt(j))continue scan;
+        found=true;break;
+      }
+      if(!found)return false;
+      const card=te.fromBinary(bytes);
+      const layout=card.videoWithContextRenderer?.videoRendererContent?.renderInfo?.layoutRender?.eml;
+      return typeof layout==='string'&&layout.split('|')[0]===marker;
+    }
     function missedMarkedCard(bytes){
+      if(isInlineFeedSlot(bytes))return !Li(te.fromBinary(bytes),copyCache());
       const sponsorType=hasBrowseSponsorType(bytes);
       if(!sponsorType&&!ni(bytes))return false;
       const card=te.fromBinary(bytes);
@@ -201,7 +215,7 @@ function ytGuardBrowsePagination(input, cache) {
     }
     const routes={
       browse:{9:'content',10:'content'},
-      content:{58173949:'columns',49399797:'sections'},
+      content:{58173949:'columns',49399797:'sections',153515154:'element'},
       columns:{1:'tabEntry'},tabEntry:{58174010:'tab'},tab:{4:'content'},
       sections:{1:'section',32:'promoted'},promoted:{1:'promotedItem'},promotedItem:{6:'promotedSection'},promotedSection:{1:'section'},
       section:{50195462:'items',51845067:'shelf'},shelf:{5:'richSection'},richSection:{51431404:'items'},items:{1:'card'}
@@ -211,8 +225,9 @@ function ytGuardBrowsePagination(input, cache) {
       const parts=[];let changed=false;
       for(const f of fields(bytes)){
         const next=f.wire===2?routes[type]?.[f.no]:null;
+        if(next==='element'&&isInlineFeedSlot(wrap(153515154,bytes.subarray(f.from,f.to)))){changed=true;continue;}
         if(next==='card'&&missedMarkedCard(bytes.subarray(f.from,f.to))){changed=true;continue;}
-        const result=next&&next!=='card'?walk(bytes.subarray(f.from,f.to),next,depth+1):null;
+        const result=next&&next!=='card'&&next!=='element'?walk(bytes.subarray(f.from,f.to),next,depth+1):null;
         if(result?.changed){parts.push(bytes.subarray(f.start,f.tagEnd),length(result.bytes.length),result.bytes);changed=true;}
         else parts.push(bytes.subarray(f.start,f.to));
       }
