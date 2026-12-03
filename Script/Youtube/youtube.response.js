@@ -159,11 +159,32 @@ function ytGuardBrowsePagination(input, cache) {
     }
     function wrap(no,payload){return join([length(no*8+2),length(payload.length),payload]);}
     function copyCache(){return{whiteNo:cache.whiteNo.slice(),blackNo:cache.blackNo.slice(),whiteEml:cache.whiteEml.slice(),blackEml:cache.blackEml.slice(),dirty:false};}
+    // These are VideoContent message fields, not text keywords or layout names.
+    function hasBrowseSponsorType(bytes){
+      let potential=false;
+      for(let i=0;i+4<bytes.length;i++){
+        if(bytes[i]===202&&bytes[i+1]===205&&bytes[i+2]===160&&bytes[i+3]===197&&bytes[i+4]===13
+          ||bytes[i]===226&&bytes[i+1]===234&&bytes[i+2]===217&&bytes[i+3]===210&&bytes[i+4]===14){potential=true;break;}
+      }
+      if(!potential)return false;
+      function follow(data,depth){
+        for(const f of fields(data))if(f.wire===2){
+          if(depth===5){
+            if((f.no===454362329||f.no===491441836)&&f.to>f.from)return true;
+          }else if(f.no===[153515154,172660663,1,168777401,5][depth]
+            &&follow(data.subarray(f.from,f.to),depth+1))return true;
+        }
+        return false;
+      }
+      return follow(bytes,0);
+    }
     function missedMarkedCard(bytes){
-      if(!ni(bytes))return false;
+      const sponsorType=hasBrowseSponsorType(bytes);
+      if(!sponsorType&&!ni(bytes))return false;
       const card=te.fromBinary(bytes);
       // Leave all cards the established filter already removes to that filter.
       if(Li(card,copyCache()))return false;
+      if(sponsorType)return true;
       const unknown=d.list(card)[0];
       if(unknown)return ni(unknown.data);
       for(const renderer of fields(bytes))if(renderer.no===153515154&&renderer.wire===2){
